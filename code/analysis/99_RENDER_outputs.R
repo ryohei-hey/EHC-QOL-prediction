@@ -22,6 +22,119 @@ suppressPackageStartupMessages({
   library(grid)        # eFigure 2 のフロー図 (consort は R/flow_helpers.R で読み込む)
 })
 
+# 投稿先ごとの書式 (2026-11-23 追加。Annals of Internal Medicine 用)。
+# 環境変数 EHC_JOURNAL=annals で実行すると、Annals の規定に合わせて次の 4 点だけを変える。既定 (jama) は従来どおり
+#   (1) 出力先を output/tables_annals/、output/figures_annals/ にする (JAMA 用の図表は上書きしない)
+#   (2) 表の脚注記号を上付きの a, b から *, † にする (Annals: 記号は *, †, ‡ …、文字や数字は不可)
+#   (3) 表の中の Supplement の呼び方を eTable → Supplement Table、eMethods → Supplement Methods、
+#       eFigure → Supplement Figure にし、"in Supplement 1" を削る (docx_supp_names)
+#   (4) 本文の表 (Table 2) の割合を、分母が 200 未満なら整数にする (Annals: n<200 は小数なし)
+# 2026-12-04 追加 (Age and Ageing 用)。EHC_JOURNAL=aa で実行すると次の 4 点を変える。
+# 脚注記号 (a, b) と割合の小数 (常に 1 桁) は JAMA と同じ
+#   (1) 出力先を output/tables_aa/、output/figures_aa/ にする
+#   (2) 表の中の Supplement の呼び方を Supplementary Table / Supplementary Methods / Supplementary Figure にする
+#   (3) 図と表の文字を英国式の綴りにする (checkup → check-up、favor → favour、hemoglobin → haemoglobin、
+#       -ize → -ise、"March 31" → "31 March")。固有名詞 (QMCOO と NGSP の正式名) は変えない (uk_text)
+#   (4) 二重匿名査読のため、コホート名 (Sukagawa Study) を図表から消す
+# 2026-12-07 追加 (Quality of Life Research 用)。EHC_JOURNAL=qolr で実行すると、AA の (2) と (3) に加えて
+#   (1) 出力先を output/tables_qolr/、output/figures_qolr/ にする
+#   (4') 単盲検なのでコホート名は消さない
+#   (5) 図の文字を仕上がり 8 pt 以上にする (QLR: 8–12 pt)。base_size を 10 にし (目盛りは 0.8 倍で 8 pt)、
+#       本文の図は EPS (QLR が勧めるベクター形式) も書き出す
+# 2026-12-22 変更 (投稿先によらず共通):
+#   Table 2 に IPW の感度・PPV の列を足して横向きにした。eTable 2 に欠測の記述 (2A) を足した。
+#   eTable 8B を感度分析 S6 (11_s6_no_pre_sf8.R) に置き換えた (以前の 8B の値は Table 2 に移した)
+JOURNAL <- Sys.getenv("EHC_JOURNAL", "jama")
+stopifnot(JOURNAL %in% c("jama", "annals", "aa", "qolr"))
+UK_SPELLING <- JOURNAL %in% c("aa", "qolr")   # 英国式の綴り (AA と QLR)
+if (JOURNAL %in% c("annals", "aa", "qolr")) {
+  DIR_FIGURES <- file.path("output", paste0("figures_", JOURNAL))
+  DIR_TABLES  <- file.path("output", paste0("tables_", JOURNAL))
+  for (d in c(DIR_FIGURES, DIR_TABLES)) dir.create(d, showWarnings = FALSE, recursive = TRUE)
+}
+# Age and Ageing: 英国式の綴りと匿名化 (文字列ベクトル。factor は水準を書き換える)。他の雑誌では何もしない
+uk_text <- function(x) {
+  if (!UK_SPELLING || is.null(x) || !(is.character(x) || is.factor(x))) return(x)
+  if (is.factor(x)) { levels(x) <- uk_text(levels(x)); return(x) }
+  months <- "(January|February|March|April|May|June|July|August|September|October|November|December)"
+  s <- x
+  s <- gsub("Medical Checkup of Old-Old", "\001Q\001", s, fixed = TRUE)            # QMCOO の正式名
+  s <- gsub("Glycohemoglobin Standardization Program", "\001N\001", s, fixed = TRUE)  # NGSP の正式名
+  if (JOURNAL == "aa") s <- gsub("Sukagawa Study members", "Cohort members", s, fixed = TRUE)
+  s <- gsub("Checkup", "Check-up", s, fixed = TRUE)
+  s <- gsub("checkup", "check-up", s, fixed = TRUE)
+  s <- gsub("\\b([Ff])avor", "\\1avour", s, perl = TRUE)
+  s <- gsub("\\b([Hh])emoglobin", "\\1aemoglobin", s, perl = TRUE)
+  s <- gsub("\\b([Aa])nemia", "\\1naemia", s, perl = TRUE)
+  s <- gsub("([Ss]tandard|[Pp]enal|[Cc]ategor|[Ss]ummar|[Cc]haracter|[Mm]inim|[Mm]axim|[Rr]ecogn|[Ee]mphas|[Nn]ormal|[Uu]til|[Gg]eneral|[Ss]tabil|[Rr]andom)iz",
+            "\\1is", s, perl = TRUE)
+  s <- gsub("\\b([Aa]naly)z", "\\1s", s, perl = TRUE)
+  s <- gsub("\\b([Bb]ehavi|[Cc]ol)or", "\\1our", s, perl = TRUE)
+  s <- gsub("\\b([Mm]odel|[Ll]abel)(ing|ed)\\b", "\\1l\\2", s, perl = TRUE)
+  s <- gsub("\\bgray\\b", "grey", s, perl = TRUE)
+  s <- gsub("\\b([Cc])enter(ed|ing)\\b", "\\1entr\\2", s, perl = TRUE)   # 単独の "center" は XML の属性値 (jc、vAlign) なので変えない
+  s <- gsub(paste0("\\b", months, " ([0-9]{1,2}), ([0-9]{4})"), "\\2 \\1 \\3", s, perl = TRUE)
+  s <- gsub(paste0("\\b", months, " ([0-9]{1,2})(?![0-9])"), "\\2 \\1", s, perl = TRUE)
+  s <- gsub("\001Q\001", "Medical Checkup of Old-Old", s, fixed = TRUE)
+  s <- gsub("\001N\001", "Glycohemoglobin Standardization Program", s, fixed = TRUE)
+  if (JOURNAL == "aa") stopifnot(!any(grepl("Sukagawa", s, fixed = TRUE)))
+  s
+}
+# Age and Ageing: ggplot (patchwork を含む) の中の文字 (ラベル、データの文字列、目盛りのラベル) に uk_text をかける
+uk_plot <- function(p) {
+  if (!UK_SPELLING) return(p)
+  # データの列は表示用の文字 (空白か改行を含む) だけを書き換える。"checkup" や "checkup_direct" のような
+  # 識別子は色・形の対応表 (scale_*_manual の values の名前) のキーなので変えない
+  label_only <- function(v) {
+    if (is.factor(v)) { lv <- levels(v); levels(v) <- ifelse(grepl("[ \n]", lv), uk_text(lv), lv); return(v) }
+    ifelse(grepl("[ \n]", v), uk_text(v), v)
+  }
+  fix_df <- function(d) {
+    if (!is.data.frame(d)) return(d)
+    for (k in names(d)) if (is.character(d[[k]]) || is.factor(d[[k]])) d[[k]] <- label_only(d[[k]])
+    d
+  }
+  if (inherits(p, "ggplot")) {
+    lb <- p$labels   # ggplot2 4.x: <ggplot2::labels> の型を保ったまま要素だけ書き換える
+    for (k in names(lb)) if (is.character(lb[[k]])) lb[[k]] <- uk_text(lb[[k]])
+    p$labels <- lb
+    p$data <- fix_df(p$data)
+    for (ly in p$layers) {
+      if (is.data.frame(ly$data)) ly$data <- fix_df(ly$data)
+      if (is.character(ly$aes_params$label)) ly$aes_params$label <- uk_text(ly$aes_params$label)
+    }
+    for (sc in p$scales$scales) {
+      if (is.character(sc$labels)) sc$labels <- uk_text(sc$labels)
+      if (is.character(sc$name)) sc$name <- uk_text(sc$name)
+    }
+  }
+  if (inherits(p, "patchwork")) p$patches$plots <- lapply(p$patches$plots, uk_plot)
+  p
+}
+message("投稿先: ", JOURNAL, " (表: ", DIR_TABLES, ", 図: ", DIR_FIGURES, ")")
+# 脚注記号 (JAMA は a, b のまま。Annals は *, †, ‡)
+foot_mark <- function(m) if (JOURNAL == "annals") c(a = "*", b = "†", c = "‡")[[m]] else m
+# 割合の小数の桁数 (分母 n。JAMA は常に 1 桁)
+pct_digits <- function(n) if (JOURNAL == "annals") ifelse(n < 200, 0, 1) else rep(1, length(n))
+# Annals: 表の docx の中の Supplement の呼び方を書き換える (表題と脚注。本文と Supplement の qmd は別に書き換える)
+docx_supp_names <- function(path) {
+  path <- normalizePath(path)
+  tmp <- tempfile()
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  utils::unzip(path, exdir = tmp)
+  f <- file.path(tmp, "word", "document.xml")
+  x <- readLines(f, encoding = "UTF-8", warn = FALSE)
+  supp <- if (UK_SPELLING) "Supplementary" else "Supplement"
+  x <- gsub(" in Supplement 1", "", x, fixed = TRUE)
+  x <- gsub("\\beMethods\\b", paste(supp, "Methods"), x, perl = TRUE)
+  x <- gsub("\\beTable(s?)\\b", paste(supp, "Table\\1"), x, perl = TRUE)
+  x <- gsub("\\beFigure(s?)\\b", paste(supp, "Figure\\1"), x, perl = TRUE)
+  x <- uk_text(x)   # Age and Ageing のときだけ英国式の綴りにする (XML のタグには当たらない語だけを置き換える)
+  writeLines(enc2utf8(x), f, useBytes = TRUE)
+  unlink(path)
+  zip::zip(path, files = list.files(tmp, recursive = TRUE, all.files = TRUE), root = tmp)
+}
+
 # =============================================================================
 # 0. スタイルの設定 (全図表で共通。ここを変えれば全体が変わる)
 # =============================================================================
@@ -38,7 +151,7 @@ STYLE <- list(
   auc_limits  = c(0.5, 1.0),          # AUC の軸 (Figure 1・3・eFigure 3 で共通)
   auc_refs    = c(0.7, 0.8),          # 参照線 (記述の目安。判定には使わない)
   calib_limit = 0.8,                  # 較正曲線の軸の上限 (0–80%)
-  base_size   = 9,                    # 文字の大きさ (pt)
+  base_size   = if (JOURNAL == "qolr") 10 else 9,   # 文字の大きさ (pt)。QLR は目盛り (0.8 倍) も 8 pt 以上
   font        = "Arial",              # 名前で指定する ("sans" は EMF にそのまま書かれ、Word が別の書体に置き換える)
   width_2col  = 174,                  # 図の幅 (mm)。2 段幅
   dpi         = 600,
@@ -102,10 +215,15 @@ theme_efig <- function() {
     theme(axis.text = txt, strip.text = txt, legend.text = txt, plot.title = txt)
 }
 save_fig <- function(p, name, height_mm, width_mm = STYLE$width_2col) {
+  p <- uk_plot(p)
   ggsave(file.path(DIR_FIGURES, paste0(name, ".png")), p, width = width_mm, height = height_mm,
          units = "mm", dpi = STYLE$dpi, bg = "white")
   ggsave(file.path(DIR_FIGURES, paste0(name, ".pdf")), p, width = width_mm, height = height_mm,
          units = "mm", device = cairo_pdf)
+  # QLR: 本文の図は EPS も出す (ファイル名は Fig1.eps の形。eFigure は Supplement の PDF に入るので不要)
+  if (JOURNAL == "qolr" && grepl("^Figure[0-9]+$", name))
+    ggsave(file.path(DIR_FIGURES, paste0(sub("^Figure", "Fig", name), ".eps")), p, width = width_mm,
+           height = height_mm, units = "mm", device = cairo_ps, fallback_resolution = STYLE$dpi)
   message("図: ", name)
 }
 # EMF (ベクター) を書き出す。draw は描画する関数。Supplement (Word) には 600 dpi の PNG を貼る
@@ -120,6 +238,7 @@ write_emf <- function(name, width_mm, height_mm, draw) {
 }
 # eFigure: PNG (Supplement に貼る) と PDF (確認用・レポート用) に加えて EMF を書き出す
 save_efig <- function(p, name, height_mm, width_mm = STYLE$efig_width) {
+  p <- uk_plot(p)
   save_fig(p, name, height_mm, width_mm)
   write_emf(name, width_mm, height_mm, \() print(p))
 }
@@ -184,6 +303,7 @@ save_tables <- function(tabs, name, landscape = FALSE, fontsize = 10, min_w = NU
   target <- file.path(DIR_TABLES, paste0(name, ".docx"))
   print(doc, target = target)
   docx_no_break_hyphen(target)
+  if (JOURNAL %in% c("annals", "aa", "qolr")) docx_supp_names(target)
   message("表: ", name)
 }
 # 解析を回した R とパッケージの版 (結果レポートの Methods に書く)
@@ -204,7 +324,7 @@ fmt_ci <- function(est, lo, hi, digits = 2) {
   f <- paste0("%.", digits, "f")
   paste0(sprintf(f, est), " (", jama_range(lo, hi, f), ")")
 }
-fmt_pct_ci <- function(est, lo, hi) fmt_ci(100 * est, 100 * lo, 100 * hi, digits = 1)
+fmt_pct_ci <- function(est, lo, hi, digits = 1) fmt_ci(100 * est, 100 * lo, 100 * hi, digits = digits)
 # JAMA 形式の整数: 4 桁以下は区切りなし (1478)、5 桁以上は細いスペース (10 340)
 jama_int <- function(x) {
   s <- formatC(x, format = "d", big.mark = " ")
@@ -279,13 +399,13 @@ add_sections <- function(df, var, sec = unname(VAR_SECTION[var])) {   # sec: 各
   attr(out, "section_i") <- which(out[[1]] %in% names(blocks) & rowSums(out[-1] != "") == 0)
   out
 }
-# JAMA 形式の脚注記号: 上付きの a, b ... (記号 † などは使わない)
+# JAMA 形式の脚注記号: 上付きの a, b ... (記号 † などは使わない)。Annals では foot_mark() が *, † にする
 sup_header <- function(ft, j, label, mark = "a") {
   compose(ft, i = nrow_part(ft, "header"), j = j, part = "header",
-          value = as_paragraph(label, as_sup(mark)))
+          value = as_paragraph(label, as_sup(foot_mark(mark))))
 }
 sup_footer <- function(ft, i, text = ft$footer$dataset[[1]][i], mark = "a") {
-  compose(ft, i = i, j = 1, part = "footer", value = as_paragraph(as_sup(mark), text))
+  compose(ft, i = i, j = 1, part = "footer", value = as_paragraph(as_sup(foot_mark(mark)), text))
 }
 # 式の指数 "^x" (x は次の空白・カンマ・閉じ括弧の前まで) を上付きの x にして書き直す。
 # mark を渡すと脚注記号を先頭に付ける (sup_footer と同じ)
@@ -297,11 +417,11 @@ sup_powers <- function(ft, i, j, part = "body", mark = NULL) {
   stopifnot(length(pows) > 0)
   chunks <- list(base[1])
   for (k in seq_along(pows)) chunks <- c(chunks, list(as_sup(pows[k]), base[k + 1]))
-  if (!is.null(mark)) chunks <- c(list(as_sup(mark)), chunks)
+  if (!is.null(mark)) chunks <- c(list(as_sup(foot_mark(mark))), chunks)
   compose(ft, i = i, j = j, part = part, value = do.call(as_paragraph, chunks))
 }
 write_footnote <- function(lines, name, dir = DIR_FIGURES) {
-  writeLines(lines, file.path(dir, paste0(name, "_footnote.txt")), useBytes = TRUE)
+  writeLines(uk_text(lines), file.path(dir, paste0(name, "_footnote.txt")), useBytes = TRUE)
 }
 
 # 時点の表示名は、実データの間隔 (02 の eFigure 1 のデータ) から作る (小数第 1 位に四捨五入, §6.2)
@@ -321,8 +441,19 @@ OUTCOME_NOTE <- "PCS composite (primary outcome): physical component summary (PC
 # 読み込み
 perf_dev <- read_derived("perf_dev"); perf_ext <- read_derived("perf_ext")
 sens <- read_derived("sens"); flow <- read_derived("efig2_flow")
+# Age and Ageing: フロー図の箱と除外理由の文字を英国式・匿名化する
+if (UK_SPELLING) flow$diagrams <- lapply(flow$diagrams, \(f) {
+  f$boxes <- lapply(f$boxes, \(b) { b$label <- uk_text(b$label); b })
+  f$exclusions <- lapply(f$exclusions, \(e) { e$label <- uk_text(e$label); names(e$reasons) <- uk_text(names(e$reasons)); e })
+  f
+})
 # 結果レポートが本文の人数を照合するため、フロー図の人数 (集計値) を output/tables にも置く
-file.copy(file.path(DIR_DERIVED, "efig2_flow_counts.csv"), file.path(DIR_TABLES, "eFigure2_counts.csv"), overwrite = TRUE)
+if (UK_SPELLING) {
+  local({ x <- readr::read_csv(file.path(DIR_DERIVED, "efig2_flow_counts.csv"), show_col_types = FALSE)
+          x$label <- uk_text(x$label); readr::write_csv(x, file.path(DIR_TABLES, "eFigure2_counts.csv")) })
+} else {
+  file.copy(file.path(DIR_DERIVED, "efig2_flow_counts.csv"), file.path(DIR_TABLES, "eFigure2_counts.csv"), overwrite = TRUE)
+}
 
 # derived が TEST_MODE (bootstrap の回数を減らした動作確認) で作られていたら警告する。
 # 論文には TEST_MODE <- FALSE で作り直した図表を使うこと
@@ -545,30 +676,45 @@ tbl2_out <- tbl2 |>
   arrange(match(DOMAIN_OF(outcome), c("pcs", "mcs")), match(group, c("all", "pre_not_low")), frac) |>
   mutate(Outcome = OUTCOME_LABELS[DOMAIN_OF(outcome)],
          # 結果が分かっている人ではなく、結果が欠測の人数を示す (読者には欠測のほうが分かりやすい)
-         Population = sprintf("%s\nn = %s\n(outcome unknown, %s)\nOutcome, %.1f%%",
+         # 割合の分母: 外れの割合は結果確定者、感度と最大感度はイベント数、PPV は選ばれた結果確定者 (pct_digits)
+         n_known = n_sel + n_unsel - n_sel_unknown - n_unsel_unknown,
+         Population = sprintf("%s\nn = %s\n(outcome unknown, %s)\nOutcome, %s%%",
                               if_else(group == "all", "All eligible", "Pre-checkup score ≥40"),
-                              big(n_sel + n_unsel), big(n_sel_unknown + n_unsel_unknown), 100 * prevalence),
+                              big(n_sel + n_unsel), big(n_sel_unknown + n_unsel_unknown),
+                              sprintf(paste0("%.", pct_digits(n_known), "f"), 100 * prevalence)),
          Top = sprintf("Top %d%%\n(n = %s)", round(100 * frac), big(n_sel)),
-         sens = fmt_pct_ci(sensitivity, sens_lo, sens_hi), ppv = fmt_pct_ci(ppv, ppv_lo, ppv_hi),
+         sens = fmt_pct_ci(sensitivity, sens_lo, sens_hi, digits = pct_digits(ev_total)),
+         ppv = fmt_pct_ci(ppv, ppv_lo, ppv_hi, digits = pct_digits(n_sel_known)),
          missing = big(n_sel_unknown),
          # 最大感度: 選ばれた結果確定者が全員イベントだった場合 (選ばれた結果確定者数 ÷ イベント数、上限 100%)
-         max = sprintf("%.1f", 100 * pmin(1, n_sel_known / ev_total))) |>
-  select(Outcome, Population, Top, sens, max, ppv, missing)
+         max = sprintf(paste0("%.", pct_digits(ev_total), "f"), 100 * pmin(1, n_sel_known / ev_total))) |>
+  # 2026-12-22 追加: IPW (S1) による重みつきの感度・PPV を、重みなしの値の右に並べる
+  # (結果確定者だけの解析にしないため。以前は eTable 8B に示していた)
+  left_join(s1e4 |> filter(model == "checkup") |>
+              mutate(v = fmt_pct_ci(estimate, lo, hi)) |>
+              select(outcome, group, frac, measure, v) |>
+              pivot_wider(names_from = measure, values_from = v, names_prefix = "ipw_"),
+            by = c("outcome", "group", "frac")) |>
+  select(Outcome, Population, Top, sens, max, ppv, ipw_sens = ipw_sensitivity, ipw_ppv, missing)
+stopifnot(!anyNA(tbl2_out))
 t2_model_hdr <- list(sens = "Sensitivity, %\n(95% CI)", max = "Maximum sensitivity, %",
-                     ppv = "PPV, %\n(95% CI)", missing = "Selected with\noutcome unknown, No.")
+                     ppv = "PPV, %\n(95% CI)", ipw_sens = "Sensitivity, %\n(95% CI)",
+                     ipw_ppv = "PPV, %\n(95% CI)", missing = "Selected with\noutcome unknown, No.")
 # 列見出しへの注 (上付き a: 抽出の定義、b: 最大感度)
 T2_NOTE_A <- "Participants in the top 10%, 20%, or 30% of predicted risk among all eligible participants in the population, regardless of whether the outcome was known; ties at the threshold were all included."
 T2_NOTE_B <- "The highest sensitivity possible for the number selected, ie, if every selected participant with a known outcome had the outcome (selected participants with known outcomes divided by participants with the outcome, up to 100%)."
 ft2 <- flextable(tbl2_out) |>
   set_header_labels(values = c(list(Top = "Selected as high risk"), t2_model_hdr)) |>
-  add_header_row(values = c("", MODEL_LABELS[["checkup"]]), colwidths = c(3, 4)) |>
+  add_header_row(values = c("", "Participants with known outcomes, unweighted", "Inverse probability weighted", ""),
+                 colwidths = c(3, 3, 2, 1)) |>
   merge_v(j = c("Outcome", "Population")) |> valign(j = 1:2, valign = "top", part = "body") |>
-  align(j = 3:7, align = "center", part = "all") |> align(i = 1, align = "center", part = "header") |>
+  align(j = 3:9, align = "center", part = "all") |> align(i = 1, align = "center", part = "header") |>
   hline(i = seq(3, nrow(tbl2_out) - 1, by = 3), border = thin_rule) |>
   # JAMA の順: Abbreviations → 一般の注 → 上付き a, b (列見出しへの注)
   add_footer_lines(c(
     abbrev_note("HRQOL", "MCS", "PCS", "PPV"),
-    "Sensitivity: proportion of participants with the outcome who were selected. PPV: proportion of selected participants who had the outcome. Both were estimated among participants with known outcomes; 95% CIs: bootstrap percentile (stratified by fiscal year; threshold recomputed in each sample).",
+    "Sensitivity: proportion of participants with the outcome who were selected. PPV: proportion of selected participants who had the outcome. Unweighted values were estimated among participants with known outcomes. 95% CIs: bootstrap percentile (stratified by fiscal year; threshold recomputed in each sample).",
+    "Inverse probability weighted: participants with known outcomes were weighted to represent all eligible participants, including those with unknown outcomes. Participants whose outcome was determined by registry events had a weight of 1; survey respondents without registry events, the inverse of their estimated probability of response (eMethods 11); the response model was re-estimated in each bootstrap sample.",
     "Outcome, %: proportion with the outcome among participants with known outcomes (the PPV expected with random selection).",
     paste(model_note("checkup"), "Values for the HRQOL-based and combined models (exploratory analyses) are shown in eTable 10 in Supplement 1."),
     "Pre-checkup score ≥40: PCS score (PCS composite) or MCS score (MCS composite) of 40 or higher in the survey before the checkup.",
@@ -584,7 +730,7 @@ ft2 <- flextable(tbl2_out) |>
   # 対象集団ごとの 3 行のブロックが、ページをまたいで切れないようにする
   paginate(group = "Population", group_def = "rle")
 save_tables(list(`Table 2. Identification of high-risk participants in the temporal validation cohort (outcome at ≈18 months)` = ft2),
-            "Table2")
+            "Table2", landscape = TRUE)   # 2026-12-22: IPW の 2 列を足したので横向きにする
 write_footnote(pmap_chr(s1e4, \(model, group, frac, measure, estimate, lo, hi, outcome, ...) sprintf(
   "IPW (S1) %s, %s, %s, top %d%%: %s %s%%", toupper(DOMAIN_OF(outcome)), model, group, round(100 * frac),
   measure, fmt_pct_ci(estimate, lo, hi))), "Table2", dir = DIR_TABLES)
@@ -622,9 +768,11 @@ fig3_y <- scale_y_continuous(breaks = 1:3, labels = rev(FIG3_COMPONENTS), limits
 fig3_left <- ggplot(fig3_auc, aes(estimate, y, colour = model)) +
   geom_vline(xintercept = STYLE$auc_refs, colour = "grey75", linewidth = 0.3) +
   geom_errorbar(aes(xmin = lo, xmax = hi), width = 0.12, orientation = "y") +
-  geom_point(size = 1.6) +
+  # QLR: 白黒でも区別できるよう、モデルを色に加えて点の形でも分ける (他の雑誌の図は従来どおり丸だけ)
+  (if (JOURNAL == "qolr") geom_point(aes(shape = model), size = 1.8) else geom_point(size = 1.6)) +
   facet_grid(domain ~ .) +
   scale_colour_manual(values = STYLE$model_colors[fig3_models], labels = MODEL_LABELS[fig3_models]) +
+  scale_shape_manual(values = setNames(c(16, 17, 15), fig3_models), labels = MODEL_LABELS[fig3_models]) +
   scale_x_continuous(limits = STYLE$auc_limits) + fig3_y +
   labs(x = "AUC (95% CI)", y = NULL, title = "Discrimination in temporal validation") +
   theme_paper() +
@@ -837,7 +985,7 @@ ft_e3 <-flextable(select(e3_body, -all_of(E3B_COLS)) |>
     E4A_NOTE_A
   )) |>
   compose(i = e3_ref, j = "Events/participants, No.", part = "body",
-          value = as_paragraph(e3_body$`Events/participants, No.`[e3_ref], as_sup("a"))) |>
+          value = as_paragraph(e3_body$`Events/participants, No.`[e3_ref], as_sup(foot_mark("a")))) |>
   (\(ft) sup_footer(ft, match(E4A_NOTE_A, ft$footer$dataset[[1]])))()
 # B: 開発の行と区分の見出し行だけ
 e3b_body <- e3_body |> filter(Model == "" | Cohort == "Development (optimism-corrected)") |>
@@ -958,7 +1106,7 @@ s5_rows <- bind_rows(
                             ", ", MODEL_LABELS[model], " (temporal validation; shrinkage factor ",
                             sprintf("%.2f", shrinkage), "): ", fmt_ci(estimate, lo, hi)))
 )
-writeLines(c(s1_rows$line, s5_rows$line), file.path(DIR_TABLES, "eMethods6_values.txt"), useBytes = TRUE)
+writeLines(uk_text(c(s1_rows$line, s5_rows$line)), file.path(DIR_TABLES, "eMethods6_values.txt"), useBytes = TRUE)
 save_tables(list(`eTable 4A. Discrimination and calibration of the checkup-based, questionnaire-based, HRQOL-based, and combined models` = tf(ft_e3),
                  `eTable 4B. Bootstrap internal validation in the development cohort` = tf(ft_e3b)),
             "eTable4", landscape = TRUE)
@@ -972,8 +1120,8 @@ save_tables(list(`eTable 6. Identification of high-risk participants in the deve
 # =============================================================================
 # 2026-10-10 変更: 以前は eMethods の本文に書いていた (2026-09-23 決定) が、eMethods を簡潔にするため表に移した。
 # 表 1: 固定した最終モデルの、重みなし (結果確定者、見かけ) と重みつきの AUC・較正 (開発と外部検証)
-# 表 2: 外部検証での高リスク者の抽出の重みつきの感度・PPV (重みなしの値は Table 2)。
-#       Table 2 にそろえて健診ベースモデルだけを示す (2026-10-31 変更。HRQOL ベースモデルの値は sens.rds にある)
+# (外部検証での高リスク者の抽出の重みつきの感度・PPV は、2026-12-22 から本文の Table 2 に並べる。
+#  健診ベースモデルだけを示す。HRQOL ベースモデルの値は sens.rds にある)
 S1_STATS <- c(auc = "AUC", slope = "Calibration slope", citl = "Calibration-in-the-large")
 s1_tab <- bind_rows(sens$s1_dev, sens$s1_ext) |>
   filter(str_detect(quantity, "^(unw|ipw)\\.(auc|slope|citl)$")) |>
@@ -996,32 +1144,58 @@ ft_s1 <- flextable(s1_tab, col_keys = c("Outcome", "Cohort", "Measure", "unw", "
     "95% CIs: bootstrap percentile intervals from 1000 samples (stratified by fiscal year in temporal validation), repeating the response model and truncation in each sample. Unweighted estimates in temporal validation are those in eTable 4; their 95% CIs differ slightly because eTable 4 uses DeLong (AUC) and Wald (calibration) intervals.",
     OUTCOME_NOTE
   ))
-s1_sel <- s1e4 |>
-  filter(model == "checkup") |>
-  mutate(Outcome = OUTCOME_LABELS[DOMAIN_OF(outcome)],
-         Population = if_else(group == "all", "All eligible", "Pre-checkup score ≥40"),
-         Top = sprintf("Top %d%%", round(100 * frac)), value = fix_minus(fmt_pct_ci(estimate, lo, hi))) |>
-  arrange(match(DOMAIN_OF(outcome), c("pcs", "mcs")), match(group, c("all", "pre_not_low")), frac) |>
-  select(Outcome, Population, Top, model, measure, value) |>
-  pivot_wider(names_from = c(model, measure), values_from = value, names_glue = "{model}_{measure}") |>
-  select(Outcome, Population, Top, checkup_sensitivity, checkup_ppv)
-ft_s1_sel <- flextable(s1_sel) |>
-  set_header_labels(Top = "Selected as high risk",
-                    checkup_sensitivity = "Sensitivity, % (95% CI)", checkup_ppv = "PPV, % (95% CI)") |>
-  add_header_row(values = c("", MODEL_LABELS[["checkup"]]), colwidths = c(3, 2)) |>
-  merge_v(j = c("Outcome", "Population")) |> valign(j = 1:2, valign = "top", part = "body") |>
-  align(j = 3:5, align = "center", part = "all") |> align(i = 1, align = "center", part = "header") |>
-  hline(i = seq(3, nrow(s1_sel) - 1, by = 3), border = thin_rule) |>
+# 2026-12-22 変更: 重みつきの高リスク者の抽出 (以前の eTable 8B) は本文の Table 2 に移した。
+# 表 2 (新しい eTable 8B): 感度分析 S6。健診前の SF-8 がない人を含めた外部検証コホートでの健診ベースモデルの性能
+# (11_s6_no_pre_sf8.R)。重みなしと IPW (回答確率のモデルに健診前の PCS・MCS を入れない)
+s6 <- read_derived("s6_no_pre_sf8")
+if (isTRUE(attr(s6, "meta")$test_mode)) warning("s6_no_pre_sf8 は TEST_MODE で作られています", call. = FALSE)
+s6_cnt <- s6$counts |> filter(outcome == "y_pcs_18m")
+s6_n <- \(set, col) s6_cnt[[col]][s6_cnt$set == set]
+S6_COHORT <- c(
+  Vx = sprintf("Expanded validation cohort\n(n = %s; outcome unknown, %s)", jama_int(s6_n("Vx", "n")), jama_int(s6_n("Vx", "unknown"))),
+  added = sprintf("Participants without a pre-checkup SF-8 score\n(n = %s; outcome unknown, %s)",
+                  jama_int(s6_n("added", "n")), jama_int(s6_n("added", "unknown"))))
+s6_tab <- s6$perf |>
+  filter(set %in% names(S6_COHORT), quantity != "ipw_ok") |>
+  mutate(weighting = str_extract(quantity, "^(unw|ipw)"),
+         key = str_remove(quantity, "^(unw|ipw)[._]"),
+         is_e4 = str_starts(key, "e4"),
+         frac = if_else(is_e4, as.numeric(str_extract(key, "(?<=\\|)[0-9.]+(?=\\|)")), NA_real_),
+         stat = if_else(is_e4, str_extract(key, "[a-z]+$"), key),
+         Measure = case_when(!is_e4 ~ S1_STATS[stat],
+                             stat == "sensitivity" ~ sprintf("Sensitivity, top %d%%, %%", round(100 * frac)),
+                             .default = sprintf("PPV, top %d%%, %%", round(100 * frac))),
+         value = fix_minus(if_else(is_e4, fmt_pct_ci(estimate, lo, hi), fmt_ci(estimate, lo, hi))),
+         Outcome = OUTCOME_LABELS[DOMAIN_OF(outcome)], Cohort = S6_COHORT[set]) |>
+  arrange(match(DOMAIN_OF(outcome), c("pcs", "mcs")), match(set, names(S6_COHORT)), is_e4,
+          match(stat, c(names(S1_STATS), "sensitivity", "ppv")), frac) |>
+  select(Outcome, Cohort, Measure, weighting, value) |>
+  pivot_wider(names_from = weighting, values_from = value)
+stopifnot(!anyNA(s6_tab), nrow(s6_tab) == 2 * (9 + 3))
+s6_blocks <- cumsum(rle(paste(s6_tab$Outcome, s6_tab$Cohort))$lengths)
+ft_s6 <- flextable(s6_tab, col_keys = c("Outcome", "Cohort", "Measure", "unw", "ipw")) |>
+  set_header_labels(unw = "Unweighted (95% CI)", ipw = "Inverse probability weighted (95% CI)") |>
+  merge_v(j = c("Outcome", "Cohort")) |> valign(j = 1:2, valign = "top", part = "body") |>
+  align(j = 4:5, align = "center", part = "all") |>
+  hline(i = head(s6_blocks, -1), border = thin_rule) |>
   add_footer_lines(c(
-    "Abbreviations: MCS, mental component summary; PCS, physical component summary; PPV, positive predictive value.",
-    "Temporal validation cohort. Selection as high risk as in Table 2 (top 10%, 20%, or 30% of predicted risk among all eligible participants in the population); unweighted values are shown in Table 2.",
-    "Sensitivity and PPV were weighted as in eTable 8A. 95% CIs: bootstrap percentile intervals from 1000 samples stratified by fiscal year.",
-    model_note("checkup"),
-    "Pre-checkup score ≥40: PCS score (PCS composite) or MCS score (MCS composite) of 40 or higher in the survey before the checkup.",
+    abbrev_note("AUC", "FY", "MCS", "PCS", "PPV", "SF-8"),
+    sprintf("Sensitivity analysis S6 (eMethods 11). The checkup-based model does not use pre-checkup SF-8 scores, so the final model was applied without refitting to an expanded validation cohort: FY2022 and FY2023 checkup participants who met all eligibility criteria except a pre-checkup SF-8 score and were never in the development cohort (FY2022, %s; FY2023, %s). It comprises the temporal validation cohort (n = %s) and %s participants without a pre-checkup SF-8 score (%s had not returned the pre-checkup survey and %s had returned it without a computable score).",
+            jama_int(s6_n("Vx", "n_fy2022")), jama_int(s6_n("Vx", "n_fy2023")), jama_int(s6_n("V", "n")),
+            jama_int(s6_n("added", "n")), jama_int(s6_n("added", "pre_not_returned")),
+            jama_int(s6_n("added", "pre_returned_noscore"))),
+    sprintf("Participants with known outcomes: expanded validation cohort, %s (PCS composite, %s events; MCS composite, %s events); participants without a pre-checkup SF-8 score, %s (%s and %s events).",
+            jama_int(s6_n("Vx", "n_known")), jama_int(s6_n("Vx", "events")),
+            jama_int(s6$counts$events[s6$counts$set == "Vx" & s6$counts$outcome == "y_mcs_18m"]),
+            jama_int(s6_n("added", "n_known")), jama_int(s6_n("added", "events")),
+            jama_int(s6$counts$events[s6$counts$set == "added" & s6$counts$outcome == "y_mcs_18m"])),
+    "Unweighted: participants with known outcomes. Inverse probability weighted: as in eTable 8A, except that the response model included age, sex, the checkup questionnaire items, and checkup measurements but not pre-checkup scores, and was estimated within each cohort shown.",
+    "Sensitivity and PPV: selection of the top 10%, 20%, or 30% of predicted risk among all participants in the expanded validation cohort, as in Table 2.",
+    "95% CIs: bootstrap percentile intervals from 1000 samples stratified by fiscal year, repeating the response model and truncation in each sample.",
     OUTCOME_NOTE
   ))
 save_tables(list(`eTable 8A. Discrimination and calibration with inverse probability weighting (sensitivity analysis S1)` = tf(ft_s1),
-                 `eTable 8B. Identification of high-risk participants with inverse probability weighting in temporal validation` = tf(ft_s1_sel)),
+                 `eTable 8B. Performance of the checkup-based model in a validation cohort including participants without a pre-checkup SF-8 score (sensitivity analysis S6)` = tf(ft_s6)),
             "eTable8", landscape = TRUE)
 
 # =============================================================================
@@ -1046,7 +1220,42 @@ ft_e6 <- summary_flextable(e6_body) |>
   align(i = 1, part = "header", align = "center") |>
   add_footer_lines("Unknown outcome at approximately 18 months: no SF-8 score and neither care-need level ≥3 nor death by March 31 of the outcome survey year, or relocation out of the city without a prior event (eMethods 10).") |>
   font(fontname = "Arial", part = "all")
-save_tables(list(`eTable 2. Participants with known and unknown outcomes (PCS composite, ≈18 months) in the development and temporal validation cohorts` = ft_e6),
+# eTable 2A (2026-12-22 追加): 変数ごとの欠測の人数 (06 の missing_desc)。1 人も欠測のない変数は行を省き、脚注に書く
+miss <- read_derived("missing_desc")
+MISS_LABELS <- c(pre_not_returned = "Survey not returned",
+                 pre_returned_noscore = "Survey returned without a computable SF-8 score",
+                 any_item = "Any item missing", any_measurement = "Any measurement missing",
+                 sex = "Sex", egfr = "Serum creatinine (for eGFR)")
+MISS_BLOCKS <- c(pre = "Pre-checkup survey", qmcoo = "Questionnaire for Medical Checkup of Old-Old (QMCOO)",
+                 checkup = "Checkup measurements")
+miss_n <- miss |> distinct(fy, n)
+miss_none <- miss |> group_by(variable) |> filter(all(n_missing == 0)) |> pull(variable) |> unique()
+stopifnot(setequal(miss_none, c("sex", "smoke")))   # 脚注の文と合わせる
+miss_wide <- miss |>
+  filter(!variable %in% miss_none) |>
+  mutate(label = if_else(variable %in% names(MISS_LABELS), MISS_LABELS[variable],
+                         str_remove(VAR_LABELS[variable], ", [^,]*$")),
+         value = sprintf("%s (%.1f)", jama_int(n_missing), 100 * n_missing / n)) |>
+  select(block, label, fy, value) |>
+  pivot_wider(names_from = fy, values_from = value)
+stopifnot(!anyNA(miss_wide))
+miss_body <- add_sections(miss_wide |> select(label, FY2020, FY2022, FY2023), sec = MISS_BLOCKS[miss_wide$block])
+ft_miss <- flextable(miss_body) |>
+  set_header_labels(values = c(list(label = "Variable"),
+                               setNames(as.list(sprintf("%s\n(n = %s)", miss_n$fy, jama_int(miss_n$n))), miss_n$fy))) |>
+  add_header_row(values = c("Variable", "Participants with the variable missing, No. (%)"), colwidths = c(1, 3)) |>
+  merge_v(j = 1, part = "header") |>
+  align(j = 2:4, align = "center", part = "all") |>
+  span_rows(attr(miss_body, "section_i")) |>
+  add_footer_lines(c(
+    abbrev_note("eGFR", "FY", "QMCOO", "SF-8"),
+    "Denominators: Sukagawa Study members who attended the checkup at 75 years or older and had a QMCOO record in each fiscal year, before the other eligibility criteria were applied. Participants could attend in more than 1 fiscal year. Counts are not mutually exclusive; eFigure 2 shows the same participants classified hierarchically.",
+    "Pre-checkup survey: the most recent March survey before the checkup that included the SF-8 (March 2020 for FY2020; March 2022 for FY2022 and FY2023). The SF-8 score was not computable when any SF-8 item was missing.",
+    "Sex and smoking (Q12) had no missing values. Outcome status at approximately 18 months is shown in eFigure 2 and eTable 2B."
+  )) |>
+  font(fontname = "Arial", part = "all")
+save_tables(list(`eTable 2A. Missing data in pre-checkup SF-8 scores and predictors among checkup participants` = ft_miss,
+                 `eTable 2B. Participants with known and unknown outcomes (PCS composite, ≈18 months) in the development and temporal validation cohorts` = ft_e6),
             "eTable2")
 
 # =============================================================================
@@ -1465,6 +1674,7 @@ efig1 <- ggplot(tl_plot) +
 # ragg は Windows の非 ASCII のパスで保存に失敗する場合があるため、
 # 一時ファイルへ描画してから目的のフォルダへコピーする。
 EFIG1_H <- 160
+efig1 <- uk_plot(efig1)
 efig1_png_tmp <- tempfile("eFigure1_", fileext = ".png")
 ggsave(efig1_png_tmp, efig1, width = STYLE$efig_width, height = EFIG1_H,
        units = "mm", dpi = STYLE$dpi, bg = "white")
@@ -1488,7 +1698,7 @@ E1_V6M <- "Validation, approximately 6 months (FY2023)"
 stopifnot(e1_rng("6m", c(E1_DEV, E1_V6M)) == e1_rng("6m", E1_DEV),   # 文の書き方が成り立つことの確認
           e1_rng("pre", c(E1_DEV, E1_V22)) != e1_rng("pre", c(E1_V23, E1_V6M)),
           e1_med("pre", E1_V23) == e1_med("pre", E1_V6M))
-writeLines(c(
+writeLines(uk_text(c(
   "eFigure 1. Timing of prediction and outcome assessment.",
   paste0(
     "Each participant's prediction time was their own checkup date; bars span each cohort's checkup period. ",
@@ -1503,7 +1713,7 @@ writeLines(c(
     " years before in both FY2023 cohorts (median, ", e1_med("pre", E1_V23), " years). ",
     "The FY2023 validation cohort and the FY2023 approximately 6-month validation cohort had different eligibility criteria and are shown separately."),
   "FY indicates fiscal year; SF-8, 8-item Short-Form Health Survey."
-), file.path(DIR_FIGURES, "eFigure1_footnote.txt"), useBytes = TRUE)
+)), file.path(DIR_FIGURES, "eFigure1_footnote.txt"), useBytes = TRUE)
 
 # =============================================================================
 # eFigure 2. 対象者のフロー
@@ -1664,14 +1874,14 @@ efig4 <- ggplot(efig4_d, aes(p, observed)) +
   labs(x = "Predicted risk converted to the component", y = "Observed proportion") + theme_efig() +
   theme(strip.text.y = element_text(size = STYLE$efig_text))
 save_efig(efig4, "eFigure4", height_mm = 160)
-writeLines(c(
+writeLines(uk_text(c(
   "eFigure 4. Calibration of the checkup-based model for each component of the composite outcome in the temporal validation cohort (≈18 months).",
   # 2026-10-30: 変換係数の一覧 (eTable 11 にある) と eMethods 13 と重なる説明を削った
   "Outcomes at approximately 18 months after the checkup. Predicted risks $p$ of the composite outcome are converted to component-specific risks, $1 - (1 - p)^{k}$, where $k$ is the incidence of the component divided by that of the composite outcome in the development cohort (eMethods 13; values of $k$ and calibration in eTable 11).",
   "Both components are evaluated among all participants with a known composite outcome (unlike Figure 3, in which component (a) is evaluated only among participants alive without care-need level ≥3); for component (a), participants who reached care-need level ≥3 or died without an SF-8 score <40 are nonevents. The diagonal line indicates perfect calibration; curves are loess smoothed.",
   "PCS composite: PCS score <40, care-need level ≥3, or death; MCS composite: MCS score <40, care-need level ≥3, or death.",
   "HRQOL indicates health-related quality of life; MCS, mental component summary; PCS, physical component summary; SF-8, 8-item Short-Form Health Survey."
-), file.path(DIR_FIGURES, "eFigure4_footnote.txt"), useBytes = TRUE)
+)), file.path(DIR_FIGURES, "eFigure4_footnote.txt"), useBytes = TRUE)
 
 # =============================================================================
 # 内部診断の図 (非公表, output/checks/)

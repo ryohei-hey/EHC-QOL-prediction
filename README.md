@@ -1,6 +1,6 @@
 # EHC-QOL-prediction
 
-Analysis code for the study **"Health Checkup Data to Predict Poor Quality of Life, Severe Disability, or Death in Older Adults"** (prognostic study in the Sukagawa Study, Japan; reported following TRIPOD+AI).
+Analysis code for the study **"Predicting poor quality of life, severe disability or death from routine health check-up data in people aged 75 years or older: a cohort study"** (prognostic study in the Sukagawa Study, Japan; reported following TRIPOD+AI).
 
 The code develops ridge logistic regression models from annual health checkup data of adults aged 75 years or older (fiscal year [FY] 2020), validates them temporally in later checkup participants (FY2022 and FY2023), and produces all tables and figures of the article and its online supplement.
 
@@ -20,11 +20,12 @@ code/analysis/
   03_development_ridge.R      model development and bootstrap internal validation (500 samples)
   04_external_validation.R    temporal validation and identification of high-risk individuals
   05_sensitivity.R            sensitivity analyses (inverse probability weighting, reclassification, thresholds, shrinkage)
-  06_missing_comparison.R     participants with known vs unknown outcomes
+  06_missing_comparison.R     missing data by variable; participants with known vs unknown outcomes
   07_diagnostics.R            internal diagnostics
   08_by_sex.R                 results by sex
   09_recalibration.R          logistic recalibration in temporal validation
   10_e10_pcs_mcs.R            added value of pre-checkup PCS and MCS, separately
+  11_s6_no_pre_sf8.R          sensitivity analysis: temporal validation including participants without a pre-checkup SF-8 score
   99_RENDER_outputs.R         all tables (Word) and figures (PNG/PDF)
   run_all.R                   runs the whole pipeline in order
   R/                          helper functions (data, models, metrics, bootstrap, flow diagram, table layout)
@@ -40,7 +41,7 @@ Run from the project root, with the data placed in `data/raw/` (not included):
 source("code/analysis/run_all.R", encoding = "UTF-8")
 ```
 
-`00_setup.R` checks that the working directory is the project root by looking for `protocol/protocol.md`; create this file (it can be empty) when running outside the original project folder. Outputs are written to `data/processed/`, `output/derived/`, `output/tables/`, and `output/figures/`. The full run takes about 3 hours on 20 cores (about 40 minutes of which is `10_e10_pcs_mcs.R`); set `TEST_MODE <- TRUE` in `run_all.R` for a quick check with fewer bootstrap samples. The random seed is 20260921.
+`00_setup.R` checks that the working directory is the project root by looking for `protocol/protocol.md`; create this file (it can be empty) when running outside the original project folder. Outputs are written to `data/processed/`, `output/derived/`, `output/tables/`, and `output/figures/`. `99_RENDER_outputs.R` reads the environment variable `EHC_JOURNAL` (`jama` by default; `annals`, `aa`, or `qolr`), which changes only the formatting of tables and figures (spelling, footnote marks, names of supplementary items) and the output folders (for example, `output/tables_qolr/` and `output/figures_qolr/`); the estimates are the same. The full run takes about 3 hours on 20 cores (about 40 minutes of which is `10_e10_pcs_mcs.R`); set `TEST_MODE <- TRUE` in `run_all.R` for a quick check with fewer bootstrap samples. The random seed is 20260921.
 
 ## Software
 

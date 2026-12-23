@@ -26,11 +26,12 @@ scripts <- c(
   "03_development_ridge.R",    # 開発と bootstrap 内部検証 (重い)
   "04_external_validation.R",  # 時間的外部検証、高リスク者の抽出
   "05_sensitivity.R",          # 感度分析 S1–S3・S5
-  "06_missing_comparison.R",   # eTable 2 のデータ
+  "06_missing_comparison.R",   # eTable 2 のデータ (欠測の人数、結果確定者と不明者の比較)
   "07_diagnostics.R",          # 内部診断
   "08_by_sex.R",               # 性別ごとの主たる結果 (eTable 9)
   "09_recalibration.R",        # 外部検証での再較正 (eTable 5)
   "10_e10_pcs_mcs.R",          # 健診前 PCS と MCS の上乗せの分解 (E10)
+  "11_s6_no_pre_sf8.R",        # 健診前の SF-8 を要件としない外部検証 (S6)
   "99_RENDER_outputs.R"        # 論文用の図表
 )
 

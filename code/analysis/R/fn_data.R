@@ -149,8 +149,11 @@ make_cens <- function(cn) {
 # ---- 対象の条件 (§5) ----
 # fy     : 健診の年度 (例 "2020")
 # pre_yr : 健診前の SF-8 に使う調査年 (FY2023 は 2023 年が QGEN10 のため 2022 年で代用)
+# require_sf8 : 健診前の SF-8 があることを条件にするか (既定は TRUE = プロトコル §5 の対象)。
+#          FALSE にすると、健診前の SF-8 がない人 (健診前の調査に未回答、または回答したが算出できない) も残す
+#          (感度分析 S6。健診ベースモデルは健診前の SF-8 を使わない。pcs_pre・mcs_pre は NA のまま)
 # 戻り値 : list(data = 条件を満たした人のデータ, flow = 各段階の人数)
-build_eligible <- function(cl, fy, pre_yr) {
+build_eligible <- function(cl, fy, pre_yr, require_sf8 = TRUE) {
   flow <- c()
   d <- cl$qx |> filter(exam_fy == fy)
   stopifnot(!anyDuplicated(d$id))                      # 1 人 1 記録
@@ -163,7 +166,8 @@ build_eligible <- function(cl, fy, pre_yr) {
   flow["All 15 items answered"] <- nrow(d)
 
   pre <- cl$sf |> filter(yr == pre_yr) |> select(id, pcs_pre = pcs, mcs_pre = mcs)
-  d <- d |> left_join(pre, by = "id") |> filter(!is.na(pcs_pre), !is.na(mcs_pre))
+  d <- d |> left_join(pre, by = "id")
+  if (require_sf8) d <- d |> filter(!is.na(pcs_pre), !is.na(mcs_pre))
   flow["Pre-checkup SF-8 available"] <- nrow(d)
 
   # 健診日の時点ですでに要介護 3 以上の人を除く (予測の前にイベントが起きているため)
